@@ -6,12 +6,14 @@
 
 namespace okn::network {
 
+using okn::core::i64;
 using okn::core::u8;
 using okn::core::u16;
 using okn::core::u32;
 using okn::core::u64;
 using okn::core::usize;
 using okn::core::f32;
+using okn::core::f64;
 
 using Port = u16;
 

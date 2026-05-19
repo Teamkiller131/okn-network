@@ -1,9 +1,16 @@
-﻿// Created by Teamkiller on 2025/12/23.
-//
+﻿#pragma once
 
-#ifndef OKN_NETWORK_COMPRESS_HPP
-#define OKN_NETWORK_COMPRESS_HPP
+#include <okn/network/network_types.hpp>
 
-#pragma once
+namespace okn::network {
 
-#endif //OKN_NETWORK_COMPRESS_HPP
+class RleCompressor {
+public:
+    RleCompressor() = default;
+
+    auto compress(const u8* src, usize src_size, u8* dst, usize dst_capacity) -> usize;
+    auto decompress(const u8* src, usize src_size, u8* dst, usize dst_capacity) -> usize;
+    auto max_compressed_size(usize src_size) const -> usize;
+};
+
+} // namespace okn::network

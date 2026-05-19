@@ -1,0 +1,6 @@
+D:/OmniKillerNexus/modules/okn-network/build_nw/CMakeFiles/okn-network.dir
+D:/OmniKillerNexus/modules/okn-network/build_nw/CMakeFiles/RUN_TESTS.dir
+D:/OmniKillerNexus/modules/okn-network/build_nw/CMakeFiles/ALL_BUILD.dir
+D:/OmniKillerNexus/modules/okn-network/build_nw/CMakeFiles/ZERO_CHECK.dir
+D:/OmniKillerNexus/modules/okn-network/build_nw/tests/CMakeFiles/okn-network_tests.dir
+D:/OmniKillerNexus/modules/okn-network/build_nw/tests/CMakeFiles/RUN_TESTS.dir

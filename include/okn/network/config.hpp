@@ -1,9 +1,6 @@
-﻿// Created by Teamkiller on 2025/12/23.
-//
+﻿#pragma once
 
-#ifndef OKN_NETWORK_CONFIG_HPP
-#define OKN_NETWORK_CONFIG_HPP
+#include <okn/network/config/config_center.hpp>
 
-#pragma once
-
-#endif //OKN_NETWORK_CONFIG_HPP
+// Re-export ConfigCenter as the module-level config class.
+// See config/config_center.hpp for the full API.

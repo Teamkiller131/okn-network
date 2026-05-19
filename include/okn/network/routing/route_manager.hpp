@@ -1,9 +1,30 @@
-﻿// Created by Teamkiller on 2025/12/23.
-//
+﻿#pragma once
 
-#ifndef OKN_NETWORK_ROUTE_MANAGER_HPP
-#define OKN_NETWORK_ROUTE_MANAGER_HPP
+#include <okn/network/network_types.hpp>
+#include <vector>
 
-#pragma once
+namespace okn::network {
 
-#endif //OKN_NETWORK_ROUTE_MANAGER_HPP
+class RouteManager {
+public:
+    struct Route {
+        NetAddress address;
+        u32 weight = 1;
+        bool active = true;
+    };
+
+    RouteManager() = default;
+
+    auto add_route(const Route& route) -> void;
+    auto remove_route(usize index) -> bool;
+    auto next_route() -> const Route*;
+    auto route_count() const -> usize;
+    auto current_index() const -> usize;
+    void reset();
+
+private:
+    std::vector<Route> routes_;
+    usize current_ = 0;
+};
+
+} // namespace okn::network

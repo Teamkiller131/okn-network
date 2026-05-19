@@ -42,7 +42,7 @@ auto TcpStream::remote_address() const -> NetAddress { return {}; }
 
 struct TcpAcceptor::Impl {
     AsioAdapter& adapter;
-    asio::ip::tcp::acceptor acceptor;
+    std::unique_ptr<asio::ip::tcp::acceptor> acceptor;
     Port port = 0;
     Impl(AsioAdapter& a) : adapter(a) {}
 };
