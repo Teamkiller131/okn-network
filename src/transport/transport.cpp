@@ -1,4 +1,5 @@
-﻿#include <okn/network/transport/transport.hpp>
+#ifdef OKN_NET_HAS_ASIO
+#include <okn/network/transport/transport.hpp>
 
 namespace okn::network {
 
@@ -94,3 +95,5 @@ void UdpTransport::set_remote(const NetAddress& addr)
 }
 
 } // namespace okn::network
+
+#endif

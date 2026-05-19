@@ -1,3 +1,4 @@
+#ifdef OKN_NET_HAS_ASIO
 #include <okn/network/transport/loopback_test.hpp>
 
 namespace okn::network {
@@ -39,3 +40,5 @@ auto create_loopback_pair() -> std::pair<std::unique_ptr<ITransport>, std::uniqu
 }
 
 } // namespace okn::network
+
+#endif

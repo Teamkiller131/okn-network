@@ -1,173 +1,86 @@
-﻿#include <okn/network/transport/tcp.hpp>
+#ifdef OKN_NET_HAS_ASIO
+
+#include <okn/network/transport/tcp.hpp>
+#include <okn/network/transport/asio_adapter.hpp>
+#include <asio.hpp>
+
+namespace okn::network {
+
+struct TcpStream::Impl {
+    asio::ip::tcp::socket socket;
+    bool connected = false;
+    Impl(asio::io_context& ctx) : socket(ctx) {}
+};
+
+TcpStream::TcpStream(AsioAdapter&) {}
+TcpStream::~TcpStream() { close(); }
+
+auto TcpStream::connect(const NetAddress& addr) -> bool {
+    asio::error_code ec;
+    impl_->socket.connect(asio::ip::tcp::endpoint(asio::ip::address_v4(addr.ip), addr.port), ec);
+    impl_->connected = !ec;
+    return !ec;
+}
+
+auto TcpStream::send(const void* data, usize size) -> usize {
+    if (!impl_->connected) return 0;
+    asio::error_code ec;
+    auto n = impl_->socket.write_some(asio::buffer(data, size), ec);
+    return ec ? 0 : static_cast<usize>(n);
+}
+
+auto TcpStream::recv(void* buffer, usize size) -> usize {
+    if (!impl_->connected) return 0;
+    asio::error_code ec;
+    auto n = impl_->socket.read_some(asio::buffer(buffer, size), ec);
+    return ec ? 0 : static_cast<usize>(n);
+}
+
+auto TcpStream::is_connected() const -> bool { return impl_->connected; }
+void TcpStream::close() { impl_->connected = false; }
+auto TcpStream::remote_address() const -> NetAddress { return {}; }
+
+struct TcpAcceptor::Impl {
+    AsioAdapter& adapter;
+    asio::ip::tcp::acceptor acceptor;
+    Port port = 0;
+    Impl(AsioAdapter& a) : adapter(a) {}
+};
+
+TcpAcceptor::TcpAcceptor(AsioAdapter& adapter) : impl_(std::make_unique<Impl>(adapter)) {}
+TcpAcceptor::~TcpAcceptor() {}
+auto TcpAcceptor::listen(Port) -> bool { return false; }
+auto TcpAcceptor::accept() -> std::unique_ptr<TcpStream> { return nullptr; }
+auto TcpAcceptor::local_port() const -> Port { return impl_->port; }
+void TcpAcceptor::close() {}
+
+} // namespace okn::network
+
+#else
+
+#include <okn/network/transport/tcp.hpp>
 #include <okn/network/transport/asio_adapter.hpp>
 
 namespace okn::network {
 
-namespace {
+struct TcpStream::Impl { bool connected = false; };
+TcpStream::TcpStream(AsioAdapter&) : impl_(std::make_unique<Impl>()) {}
+TcpStream::~TcpStream() = default;
+auto TcpStream::connect(const NetAddress&) -> bool { return false; }
+auto TcpStream::send(const void*, usize) -> usize { return 0; }
+auto TcpStream::recv(void*, usize) -> usize { return 0; }
+auto TcpStream::is_connected() const -> bool { return false; }
+void TcpStream::close() {}
+auto TcpStream::remote_address() const -> NetAddress { return {}; }
 
-asio::ip::tcp::endpoint to_tcp_endpoint(const NetAddress& addr)
-{
-    return {asio::ip::address_v4(addr.ip), addr.port};
-}
-
-NetAddress from_tcp_endpoint(const asio::ip::tcp::endpoint& ep)
-{
-    return {ep.address().to_v4().to_uint(), ep.port()};
-}
-
-} // namespace
-
-TcpStream::TcpStream(AsioAdapter& adapter)
-    : socket_(adapter.get_context())
-{
-}
-
-TcpStream::TcpStream(AsioAdapter& /*adapter*/, asio::ip::tcp::socket socket)
-    : socket_(std::move(socket))
-{
-    connected_ = socket_.is_open();
-}
-
-TcpStream::~TcpStream()
-{
-    close();
-}
-
-auto TcpStream::connect(const NetAddress& addr) -> bool
-{
-    asio::error_code ec;
-    socket_.connect(to_tcp_endpoint(addr), ec);
-    if (!ec) {
-        connected_ = true;
-        return true;
-    }
-    return false;
-}
-
-auto TcpStream::send(const void* data, usize size) -> usize
-{
-    if (!connected_) {
-        return 0;
-    }
-
-    asio::error_code ec;
-    auto written = socket_.write_some(asio::buffer(data, size), ec);
-    if (ec) {
-        connected_ = false;
-        return 0;
-    }
-    return static_cast<usize>(written);
-}
-
-auto TcpStream::recv(void* buffer, usize size) -> usize
-{
-    if (!connected_) {
-        return 0;
-    }
-
-    asio::error_code ec;
-    auto read = socket_.read_some(asio::buffer(buffer, size), ec);
-    if (ec) {
-        if (ec == asio::error::eof) {
-            connected_ = false;
-        }
-        return 0;
-    }
-    return static_cast<usize>(read);
-}
-
-auto TcpStream::is_connected() const -> bool
-{
-    return connected_ && socket_.is_open();
-}
-
-void TcpStream::close()
-{
-    if (socket_.is_open()) {
-        asio::error_code ec;
-        socket_.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
-        socket_.close(ec);
-    }
-    connected_ = false;
-}
-
-auto TcpStream::remote_address() const -> NetAddress
-{
-    asio::error_code ec;
-    auto ep = socket_.remote_endpoint(ec);
-    if (ec) {
-        return {};
-    }
-    return from_tcp_endpoint(ep);
-}
-
-auto TcpStream::native_socket() -> asio::ip::tcp::socket&
-{
-    return socket_;
-}
-
-auto TcpStream::native_socket() const -> const asio::ip::tcp::socket&
-{
-    return socket_;
-}
-
-TcpAcceptor::TcpAcceptor(AsioAdapter& adapter)
-    : adapter_(adapter)
-    , acceptor_(adapter.get_context())
-{
-}
-
-TcpAcceptor::~TcpAcceptor()
-{
-    close();
-}
-
-auto TcpAcceptor::listen(Port port) -> bool
-{
-    asio::error_code ec;
-    acceptor_.open(asio::ip::tcp::v4(), ec);
-    if (ec) {
-        return false;
-    }
-
-    acceptor_.set_option(asio::ip::tcp::acceptor::reuse_address(true), ec);
-
-    acceptor_.bind(asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port), ec);
-    if (ec) {
-        return false;
-    }
-
-    acceptor_.listen(asio::socket_base::max_listen_connections, ec);
-    if (ec) {
-        return false;
-    }
-
-    port_ = acceptor_.local_endpoint().port();
-    return true;
-}
-
-auto TcpAcceptor::accept() -> std::unique_ptr<TcpStream>
-{
-    asio::error_code ec;
-    auto sock = acceptor_.accept(ec);
-    if (ec) {
-        return nullptr;
-    }
-    return std::make_unique<TcpStream>(adapter_, std::move(sock));
-}
-
-auto TcpAcceptor::local_port() const -> Port
-{
-    return port_;
-}
-
-void TcpAcceptor::close()
-{
-    if (acceptor_.is_open()) {
-        asio::error_code ec;
-        acceptor_.close(ec);
-    }
-    port_ = 0;
-}
+struct TcpAcceptor::Impl { Port port = 0; };
+TcpAcceptor::TcpAcceptor(AsioAdapter&) : impl_(std::make_unique<Impl>()) {}
+TcpAcceptor::~TcpAcceptor() = default;
+auto TcpAcceptor::listen(Port) -> bool { return false; }
+auto TcpAcceptor::accept() -> std::unique_ptr<TcpStream> { return nullptr; }
+auto TcpAcceptor::local_port() const -> Port { return impl_->port; }
+void TcpAcceptor::close() {}
 
 } // namespace okn::network
+
+#endif

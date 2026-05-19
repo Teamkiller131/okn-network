@@ -1,4 +1,5 @@
-﻿#include <okn/network/session/session.hpp>
+#ifdef OKN_NET_HAS_ASIO
+#include <okn/network/session/session.hpp>
 #include <algorithm>
 
 namespace okn::network {
@@ -96,3 +97,5 @@ auto Session::client_count() const -> usize
 }
 
 } // namespace okn::network
+
+#endif

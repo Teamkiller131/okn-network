@@ -1,108 +1,73 @@
-﻿#include <okn/network/transport/udp.hpp>
+#ifdef OKN_NET_HAS_ASIO
+
+#include <okn/network/transport/udp.hpp>
+#include <okn/network/transport/asio_adapter.hpp>
+#include <asio.hpp>
+
+namespace okn::network {
+
+struct UdpSocket::Impl {
+    asio::ip::udp::socket socket;
+    bool bound = false;
+    Port port = 0;
+    Impl(asio::io_context& ctx) : socket(ctx) {}
+};
+
+UdpSocket::UdpSocket(AsioAdapter&) {}
+UdpSocket::~UdpSocket() = default;
+
+auto UdpSocket::bind(Port port) -> bool {
+    asio::error_code ec;
+    impl_->socket.open(asio::ip::udp::v4(), ec);
+    if (ec) return false;
+    impl_->socket.bind(asio::ip::udp::endpoint(asio::ip::udp::v4(), port), ec);
+    impl_->bound = !ec;
+    impl_->port = port;
+    return !ec;
+}
+
+auto UdpSocket::send_to(const void* data, usize size, const NetAddress& addr) -> usize {
+    if (!impl_->bound) return 0;
+    asio::error_code ec;
+    auto n = impl_->socket.send_to(asio::buffer(data, size),
+        asio::ip::udp::endpoint(asio::ip::address_v4(addr.ip), addr.port), 0, ec);
+    return ec ? 0 : static_cast<usize>(n);
+}
+
+auto UdpSocket::recv_from(void* buffer, usize size, NetAddress& addr) -> usize {
+    if (!impl_->bound) return 0;
+    asio::error_code ec;
+    asio::ip::udp::endpoint sender;
+    auto n = impl_->socket.receive_from(asio::buffer(buffer, size), sender, 0, ec);
+    if (ec) return 0;
+    addr.ip = sender.address().to_v4().to_uint();
+    addr.port = sender.port();
+    return static_cast<usize>(n);
+}
+
+auto UdpSocket::is_bound() const -> bool { return impl_->bound; }
+auto UdpSocket::local_port() const -> Port { return impl_->port; }
+void UdpSocket::close() { impl_->bound = false; }
+
+} // namespace okn::network
+
+#else
+
+#include <okn/network/transport/udp.hpp>
 #include <okn/network/transport/asio_adapter.hpp>
 
 namespace okn::network {
 
-namespace {
-
-asio::ip::udp::endpoint to_udp_endpoint(const NetAddress& addr)
-{
-    return {asio::ip::address_v4(addr.ip), addr.port};
-}
-
-NetAddress from_udp_endpoint(const asio::ip::udp::endpoint& ep)
-{
-    return {ep.address().to_v4().to_uint(), ep.port()};
-}
-
-} // namespace
-
-UdpSocket::UdpSocket(AsioAdapter& adapter)
-    : socket_(adapter.get_context())
-{
-}
-
-UdpSocket::~UdpSocket()
-{
-    close();
-}
-
-auto UdpSocket::bind(Port port) -> bool
-{
-    asio::error_code ec;
-    socket_.open(asio::ip::udp::v4(), ec);
-    if (ec) {
-        return false;
-    }
-
-    socket_.bind(asio::ip::udp::endpoint(asio::ip::udp::v4(), port), ec);
-    if (ec) {
-        return false;
-    }
-
-    bound_ = true;
-    port_ = socket_.local_endpoint().port();
-    return true;
-}
-
-auto UdpSocket::send_to(const void* data, usize size, const NetAddress& addr) -> usize
-{
-    if (!bound_) {
-        return 0;
-    }
-
-    asio::error_code ec;
-    auto sent = socket_.send_to(asio::buffer(data, size), to_udp_endpoint(addr), 0, ec);
-    if (ec) {
-        return 0;
-    }
-    return static_cast<usize>(sent);
-}
-
-auto UdpSocket::recv_from(void* buffer, usize size, NetAddress& addr) -> usize
-{
-    if (!bound_) {
-        return 0;
-    }
-
-    asio::error_code ec;
-    asio::ip::udp::endpoint sender;
-    auto received = socket_.receive_from(asio::buffer(buffer, size), sender, 0, ec);
-    if (ec) {
-        return 0;
-    }
-    addr = from_udp_endpoint(sender);
-    return static_cast<usize>(received);
-}
-
-auto UdpSocket::is_bound() const -> bool
-{
-    return bound_ && socket_.is_open();
-}
-
-auto UdpSocket::local_port() const -> Port
-{
-    return port_;
-}
-
-void UdpSocket::close()
-{
-    if (socket_.is_open()) {
-        asio::error_code ec;
-        socket_.close(ec);
-    }
-    bound_ = false;
-    port_ = 0;
-}
-
-auto UdpSocket::native_socket() -> asio::ip::udp::socket&
-{
-    return socket_;
-}
-
-auto UdpSocket::native_socket() const -> const asio::ip::udp::socket&
-{
-    return socket_;
-}
+struct UdpSocket::Impl { bool bound = false; Port port = 0; };
+UdpSocket::UdpSocket(AsioAdapter&) : impl_(std::make_unique<Impl>()) {}
+UdpSocket::~UdpSocket() = default;
+auto UdpSocket::bind(Port) -> bool { return false; }
+auto UdpSocket::send_to(const void*, usize, const NetAddress&) -> usize { return 0; }
+auto UdpSocket::recv_from(void*, usize, NetAddress&) -> usize { return 0; }
+auto UdpSocket::is_bound() const -> bool { return false; }
+auto UdpSocket::local_port() const -> Port { return 0; }
+void UdpSocket::close() {}
 
 } // namespace okn::network
+
+#endif
