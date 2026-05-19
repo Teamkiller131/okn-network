@@ -1,9 +1,23 @@
-﻿// Created by Teamkiller on 2025/12/23.
-//
+﻿#pragma once
 
-#ifndef OKN_NETWORK_FRAME_HPP
-#define OKN_NETWORK_FRAME_HPP
+#include <okn/core/api/types.hpp>
+#include <okn/network/network_types.hpp>
 
-#pragma once
+#include <cstring>
+#include <optional>
+#include <utility>
+#include <vector>
 
-#endif //OKN_NETWORK_FRAME_HPP
+namespace okn::network {
+
+class FrameCodec {
+public:
+    auto encode(const FrameHeader& header, const void* payload, usize payload_size) -> std::vector<u8>;
+
+    auto decode(const void* data, usize size)
+        -> std::optional<std::pair<FrameHeader, std::vector<u8>>>;
+
+    static auto header_size() -> usize { return sizeof(FrameHeader); }
+};
+
+} // namespace okn::network

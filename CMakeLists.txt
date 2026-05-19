@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(okn-network LANGUAGES CXX)
 
+find_package(asio CONFIG QUIET)
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -22,12 +24,16 @@ option(OKN_NET_ENABLE_HOT_UPGRADE  "Enable hot upgrade placeholder" ON)
 option(OKN_NET_ENABLE_CLI          "Enable CLI tools" ON)
 
 file(GLOB_RECURSE ${PROJECT_NAME}_SRC
-        CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
 )
 
 add_library(${PROJECT_NAME} STATIC ${${PROJECT_NAME}_SRC})
 target_include_directories(${PROJECT_NAME} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(${PROJECT_NAME} PUBLIC okn-core)
+if(asio_FOUND)
+    target_link_libraries(${PROJECT_NAME} PUBLIC asio::asio)
+    target_compile_definitions(${PROJECT_NAME} PUBLIC OKN_NET_HAS_ASIO=1)
+endif()
 
 if(OKN_NET_ENABLE_TCP)
     target_compile_definitions(${PROJECT_NAME} PUBLIC OKN_NET_ENABLE_TCP=1)
