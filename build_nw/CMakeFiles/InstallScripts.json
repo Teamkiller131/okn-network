@@ -1,8 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"D:/OmniKillerNexus/modules/okn-network/build_nw/cmake_install.cmake",
-		"D:/OmniKillerNexus/modules/okn-network/build_nw/tests/cmake_install.cmake"
-	],
-	"Parallel" : false
-}
