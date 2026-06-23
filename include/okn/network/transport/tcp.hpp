@@ -21,6 +21,7 @@ public:
     void close() override;
 
 private:
+    friend class TcpAcceptor;  // accept() adopts a freshly-accepted socket into impl_
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

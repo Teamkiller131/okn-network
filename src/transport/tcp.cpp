@@ -55,11 +55,49 @@ struct TcpAcceptor::Impl {
 };
 
 TcpAcceptor::TcpAcceptor(AsioAdapter& adapter) : impl_(std::make_unique<Impl>(adapter)) {}
-TcpAcceptor::~TcpAcceptor() {}
-auto TcpAcceptor::listen(Port) -> bool { return false; }
-auto TcpAcceptor::accept() -> std::unique_ptr<TcpStream> { return nullptr; }
+TcpAcceptor::~TcpAcceptor() { close(); }
+
+auto TcpAcceptor::listen(Port port) -> bool {
+    auto* ctx = static_cast<asio::io_context*>(impl_->adapter.native_context());
+    if (ctx == nullptr) { return false; }
+
+    asio::error_code ec;
+    impl_->acceptor = std::make_unique<asio::ip::tcp::acceptor>(*ctx);
+    impl_->acceptor->open(asio::ip::tcp::v4(), ec);
+    if (ec) { return false; }
+    impl_->acceptor->set_option(asio::socket_base::reuse_address(true), ec);
+    impl_->acceptor->bind(asio::ip::tcp::endpoint(asio::ip::tcp::v4(), port), ec);
+    if (ec) { return false; }
+    impl_->acceptor->listen(asio::socket_base::max_listen_connections, ec);
+    if (ec) { return false; }
+    impl_->port = impl_->acceptor->local_endpoint(ec).port();  // actual (ephemeral) port
+    return true;
+}
+
+auto TcpAcceptor::accept() -> std::unique_ptr<TcpStream> {
+    if (!impl_->acceptor || !impl_->acceptor->is_open()) { return nullptr; }
+    auto* ctx = static_cast<asio::io_context*>(impl_->adapter.native_context());
+    if (ctx == nullptr) { return nullptr; }
+
+    asio::error_code ec;
+    asio::ip::tcp::socket sock(*ctx);
+    impl_->acceptor->accept(sock, ec);  // blocking; returns a connection from the backlog
+    if (ec) { return nullptr; }
+
+    auto stream = std::make_unique<TcpStream>(impl_->adapter);
+    stream->impl_->socket = std::move(sock);  // adopt the accepted socket (friend access)
+    stream->impl_->connected = true;
+    return stream;
+}
+
 auto TcpAcceptor::local_port() const -> Port { return impl_->port; }
-void TcpAcceptor::close() {}
+
+void TcpAcceptor::close() {
+    if (impl_->acceptor && impl_->acceptor->is_open()) {
+        asio::error_code ec;
+        impl_->acceptor->close(ec);
+    }
+}
 
 } // namespace okn::network
 
