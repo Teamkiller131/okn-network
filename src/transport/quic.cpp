@@ -14,33 +14,34 @@ auto QuicStream::connect(const NetAddress& addr) -> bool
 {
     remote_ = addr;
 #if defined(OKN_NET_HAS_MSQUIC)
-    connected_ = true;
+    // Integration point for a real msquic connection (Registration/Configuration
+    // open, ConnectionOpen + Start with ALPN, stream open). msquic is not wired
+    // into this build, so this branch is not yet exercised.
+    connected_ = false;
 #else
-    connected_ = true;
+    // QUIC requires msquic, which is not part of this build. The shipping reliable
+    // transport is TCP/UDP + ReliabilityLayer (see ROADMAP §6 / COMPLETION_PLAN
+    // Phase B). Report honestly that no connection was established rather than
+    // pretending to be connected.
+    connected_ = false;
 #endif
     return connected_;
 }
 
 auto QuicStream::send(const void* data, usize size) -> usize
 {
-    if (!connected_) return 0;
-#if defined(OKN_NET_HAS_MSQUIC)
-    return size;
-#else
+    if (!connected_) { return 0; }
     (void)data;
-    return size;
-#endif
+    (void)size;
+    return 0;  // unreachable until a real msquic connection exists
 }
 
 auto QuicStream::recv(void* buffer, usize size) -> usize
 {
-    if (!connected_) return 0;
-#if defined(OKN_NET_HAS_MSQUIC)
-    return 0;
-#else
-    std::memset(buffer, 0, size);
-    return 0;
-#endif
+    if (!connected_) { return 0; }
+    (void)buffer;
+    (void)size;
+    return 0;  // unreachable until a real msquic connection exists
 }
 
 auto QuicStream::is_connected() const -> bool

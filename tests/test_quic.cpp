@@ -1,57 +1,56 @@
 #include <doctest/doctest.h>
 #include <okn/network/transport/quic.hpp>
 #include <okn/network/network_types.hpp>
+#include <memory>
 #include <vector>
 
 using namespace okn::network;
 
-TEST_CASE("okn::network::QuicStream - construction")
-{
+// QUIC requires msquic, which is not wired into this build. QuicStream therefore
+// reports honestly that it is unavailable (connect() fails, no I/O) — callers use
+// the TCP/UDP transport + ReliabilityLayer instead. These tests assert that
+// honest contract rather than the previous always-"connected" placeholder.
+
+TEST_CASE("okn::network::QuicStream - construction is disconnected") {
     QuicStream quic;
     CHECK_FALSE(quic.is_connected());
 }
 
-TEST_CASE("okn::network::QuicStream - connect sets connected state")
-{
+TEST_CASE("okn::network::QuicStream - connect reports unavailable without msquic") {
     QuicStream quic;
     NetAddress addr{};
     addr.ip = 0x7F000001;
     addr.port = 4433;
-    CHECK(quic.connect(addr));
-    CHECK(quic.is_connected());
+    CHECK_FALSE(quic.connect(addr));   // QUIC not available -> no connection
+    CHECK_FALSE(quic.is_connected());
 }
 
-TEST_CASE("okn::network::QuicStream - send returns size when connected")
-{
+TEST_CASE("okn::network::QuicStream - send/recv are no-ops while unavailable") {
     QuicStream quic;
     NetAddress addr{};
     addr.ip = 0x7F000001;
     addr.port = 4433;
-    quic.connect(addr);
+    quic.connect(addr);  // fails (unavailable)
 
     u8 data[] = {1, 2, 3, 4, 5};
-    auto sent = quic.send(data, 5);
-    CHECK(sent == 5);
+    CHECK(quic.send(data, 5) == 0);    // never connected -> nothing sent
+    u8 buf[256] = {};
+    CHECK(quic.recv(buf, sizeof(buf)) == 0);
 }
 
-TEST_CASE("okn::network::QuicStream - send returns 0 when disconnected")
-{
+TEST_CASE("okn::network::QuicStream - send returns 0 when disconnected") {
     QuicStream quic;
     u8 data[] = {1, 2, 3};
-    auto sent = quic.send(data, 3);
-    CHECK(sent == 0);
+    CHECK(quic.send(data, 3) == 0);
 }
 
-TEST_CASE("okn::network::QuicStream - recv returns 0 when disconnected")
-{
+TEST_CASE("okn::network::QuicStream - recv returns 0 when disconnected") {
     QuicStream quic;
     u8 buf[256] = {};
-    auto recvd = quic.recv(buf, sizeof(buf));
-    CHECK(recvd == 0);
+    CHECK(quic.recv(buf, sizeof(buf)) == 0);
 }
 
-TEST_CASE("okn::network::QuicStream - close sets disconnected")
-{
+TEST_CASE("okn::network::QuicStream - close stays disconnected") {
     QuicStream quic;
     NetAddress addr{};
     addr.ip = 0x7F000001;
@@ -61,37 +60,33 @@ TEST_CASE("okn::network::QuicStream - close sets disconnected")
     CHECK_FALSE(quic.is_connected());
 }
 
-TEST_CASE("okn::network::QuicStream - set_alpn does not throw")
-{
+TEST_CASE("okn::network::QuicStream - set_alpn does not throw") {
     QuicStream quic;
     quic.set_alpn("h3");
     CHECK_FALSE(quic.is_connected());
 }
 
-TEST_CASE("okn::network::QuicStream - connect twice")
-{
+TEST_CASE("okn::network::QuicStream - connect twice stays unavailable") {
     QuicStream quic;
     NetAddress a1{};
     a1.ip = 0x7F000001;
     a1.port = 4433;
-    CHECK(quic.connect(a1));
+    CHECK_FALSE(quic.connect(a1));
     NetAddress a2{};
     a2.ip = 0x7F000001;
     a2.port = 8443;
-    CHECK(quic.connect(a2));
-    CHECK(quic.is_connected());
+    CHECK_FALSE(quic.connect(a2));
+    CHECK_FALSE(quic.is_connected());
 }
 
-TEST_CASE("okn::network::QuicStream - double close does not crash")
-{
+TEST_CASE("okn::network::QuicStream - double close does not crash") {
     QuicStream quic;
     quic.close();
     quic.close();
     CHECK_FALSE(quic.is_connected());
 }
 
-TEST_CASE("okn::network::QuicStream - delete without connect")
-{
+TEST_CASE("okn::network::QuicStream - delete without connect") {
     auto quic = std::make_unique<QuicStream>();
     quic.reset();
 }
