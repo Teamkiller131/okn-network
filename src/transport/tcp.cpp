@@ -12,7 +12,8 @@ struct TcpStream::Impl {
     Impl(asio::io_context& ctx) : socket(ctx) {}
 };
 
-TcpStream::TcpStream(AsioAdapter&) {}
+TcpStream::TcpStream(AsioAdapter& adapter)
+    : impl_(std::make_unique<Impl>(*static_cast<asio::io_context*>(adapter.native_context()))) {}
 TcpStream::~TcpStream() { close(); }
 
 auto TcpStream::connect(const NetAddress& addr) -> bool {
@@ -37,7 +38,13 @@ auto TcpStream::recv(void* buffer, usize size) -> usize {
 }
 
 auto TcpStream::is_connected() const -> bool { return impl_->connected; }
-void TcpStream::close() { impl_->connected = false; }
+void TcpStream::close() {
+    if (impl_->socket.is_open()) {
+        asio::error_code ec;
+        impl_->socket.close(ec);
+    }
+    impl_->connected = false;
+}
 auto TcpStream::remote_address() const -> NetAddress { return {}; }
 
 struct TcpAcceptor::Impl {

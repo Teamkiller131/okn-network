@@ -31,6 +31,8 @@ void AsioAdapter::stop() {
     if (impl_->worker.joinable()) impl_->worker.join();
 }
 
+auto AsioAdapter::native_context() noexcept -> void* { return &impl_->io_ctx; }
+
 } // namespace okn::network
 
 #else
@@ -40,5 +42,6 @@ AsioAdapter::AsioAdapter() : impl_(std::make_unique<Impl>()) {}
 AsioAdapter::~AsioAdapter() = default;
 auto AsioAdapter::run() -> void {}
 void AsioAdapter::stop() {}
+auto AsioAdapter::native_context() noexcept -> void* { return nullptr; }
 } // namespace okn::network
 #endif
