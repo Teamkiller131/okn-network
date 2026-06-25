@@ -84,6 +84,7 @@ auto TcpAcceptor::accept() -> std::unique_ptr<TcpStream> {
     if (ctx == nullptr) { return nullptr; }
 
     asio::error_code ec;
+    impl_->acceptor->non_blocking(false, ec);   // honor the blocking contract even after try_accept()
     asio::ip::tcp::socket sock(*ctx);
     impl_->acceptor->accept(sock, ec);  // blocking; returns a connection from the backlog
     if (ec) { return nullptr; }
@@ -105,7 +106,8 @@ auto TcpAcceptor::try_accept() -> std::unique_ptr<TcpStream> {
     impl_->acceptor->accept(sock, ec);         // returns would_block when none pending
     if (ec) { return nullptr; }
 
-    sock.non_blocking(true, ec);               // accepted socket is pollable too
+    sock.non_blocking(true, ec);               // accepted socket must be pollable too
+    if (ec) { return nullptr; }                // don't hand back a blocking stream (would hang the poll loop)
     auto stream = std::make_unique<TcpStream>(impl_->adapter);
     stream->impl_->socket = std::move(sock);   // adopt (friend access)
     stream->impl_->connected = true;

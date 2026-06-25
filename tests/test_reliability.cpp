@@ -282,3 +282,73 @@ TEST_CASE("okn::network::ReliabilityLayer - reliable in-order delivery over a lo
         CHECK(got[i] == static_cast<u32>(i));     // exactly in order, no duplicates
     }
 }
+
+TEST_CASE("okn::network::ReliabilityLayer - RTO adapts to the measured RTT") {
+    okn::network::MockTransport transport;
+    okn::network::ReliabilityLayer rl(transport);
+
+    okn::network::ReliabilityLayer::Config cfg{};
+    cfg.resend_timeout = 0.5f;
+    rl.configure(cfg);
+    CHECK(rl.current_rto() == doctest::Approx(0.5f));   // starts at resend_timeout
+
+    rl.send("data", 4, true);          // seq 0, pending
+    rl.update(0.2f);                   // 0.2 in flight (< rto 0.5 -> no retransmit yet)
+
+    // Deliver an ack for seq 0 -> samples RTT = 0.2 -> RTO retunes toward it:
+    // srtt=0.2, rttvar=0.1, rto = 0.2 + 4*0.1 = 0.6.
+    auto ack = okn::network::make_ack_header(0);
+    transport.queue_data(&ack, sizeof(okn::network::FrameHeader));
+    u32 seq = 0;
+    u8 buf[64] = {};
+    rl.recv(buf, sizeof(buf), seq);
+
+    CHECK(rl.current_rto() == doctest::Approx(0.6f));
+}
+
+TEST_CASE("okn::network::ReliabilityLayer - out-of-window packet is dropped WITHOUT acking") {
+    okn::network::MockTransport transport;
+    okn::network::ReliabilityLayer rl(transport);
+    okn::network::ReliabilityLayer::Config cfg{};
+    cfg.window_size = 4;
+    rl.configure(cfg);
+
+    // seq 10 sits far past the window [0,4); it must be dropped and NOT acked, so the
+    // sender keeps it pending and retransmits it later (no permanent delivery stall).
+    auto hdr = okn::network::make_data_header(10, 3);
+    u8 packet[sizeof(okn::network::FrameHeader) + 3];
+    std::memcpy(packet, &hdr, sizeof(okn::network::FrameHeader));
+    std::memcpy(packet + sizeof(okn::network::FrameHeader), "abc", 3);
+    transport.queue_data(packet, sizeof(packet));
+
+    u32 seq = 0;
+    u8 buf[64] = {};
+    CHECK_FALSE(rl.recv(buf, sizeof(buf), seq));   // not delivered (out of window)
+    CHECK(transport.sent_data.empty());            // and crucially NOT acked
+}
+
+TEST_CASE("okn::network::ReliabilityLayer - two frames coalesced in one read both deliver") {
+    okn::network::MockTransport transport;
+    okn::network::ReliabilityLayer rl(transport);
+
+    auto append_frame = [&](u32 s, const char* p, u32 n) {
+        auto h = okn::network::make_data_header(s, n);
+        std::vector<u8> f(sizeof(okn::network::FrameHeader) + n);
+        std::memcpy(f.data(), &h, sizeof(okn::network::FrameHeader));
+        std::memcpy(f.data() + sizeof(okn::network::FrameHeader), p, n);
+        transport.queue_data(f.data(), f.size());
+    };
+    append_frame(0, "aa", 2);                      // two whole frames back-to-back, as a
+    append_frame(1, "bb", 2);                      // TCP read can coalesce them
+
+    u32 seq = 0;
+    char buf[128] = {};
+    REQUIRE(rl.recv(buf, sizeof(buf), seq));       // frame 0
+    CHECK(seq == 0);
+    CHECK(std::strncmp(buf, "aa", 2) == 0);
+
+    std::memset(buf, 0, sizeof(buf));
+    REQUIRE(rl.recv(buf, sizeof(buf), seq));       // frame 1 — from the same coalesced read
+    CHECK(seq == 1);
+    CHECK(std::strncmp(buf, "bb", 2) == 0);
+}
