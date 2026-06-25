@@ -24,6 +24,7 @@ public:
 
     auto client_count() const -> usize;
     auto is_server() const -> bool { return is_server_; }
+    auto local_port() const -> Port;   // the bound port (server), or 0
 
 private:
     bool is_server_ = false;
@@ -33,7 +34,14 @@ private:
     std::unique_ptr<ReliabilityLayer> reliability_;
     std::unique_ptr<Heartbeat> heartbeat_;
     std::unique_ptr<ReconnectManager> reconnect_;
-    std::vector<std::unique_ptr<TcpTransport>> clients_;
+
+    // A connected client on the server side: its transport plus a persistent
+    // reliability layer (one per connection, so sequence/ack state is preserved).
+    struct ServerClient {
+        std::unique_ptr<TcpTransport> transport;
+        std::unique_ptr<ReliabilityLayer> reliability;
+    };
+    std::vector<ServerClient> clients_;
 };
 
 } // namespace okn::network

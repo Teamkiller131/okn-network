@@ -46,6 +46,10 @@ void TcpStream::close() {
     impl_->connected = false;
 }
 auto TcpStream::remote_address() const -> NetAddress { return {}; }
+void TcpStream::set_non_blocking(bool enabled) {
+    asio::error_code ec;
+    impl_->socket.non_blocking(enabled, ec);
+}
 
 struct TcpAcceptor::Impl {
     AsioAdapter& adapter;
@@ -90,6 +94,24 @@ auto TcpAcceptor::accept() -> std::unique_ptr<TcpStream> {
     return stream;
 }
 
+auto TcpAcceptor::try_accept() -> std::unique_ptr<TcpStream> {
+    if (!impl_->acceptor || !impl_->acceptor->is_open()) { return nullptr; }
+    auto* ctx = static_cast<asio::io_context*>(impl_->adapter.native_context());
+    if (ctx == nullptr) { return nullptr; }
+
+    asio::error_code ec;
+    impl_->acceptor->non_blocking(true, ec);   // poll, don't block
+    asio::ip::tcp::socket sock(*ctx);
+    impl_->acceptor->accept(sock, ec);         // returns would_block when none pending
+    if (ec) { return nullptr; }
+
+    sock.non_blocking(true, ec);               // accepted socket is pollable too
+    auto stream = std::make_unique<TcpStream>(impl_->adapter);
+    stream->impl_->socket = std::move(sock);   // adopt (friend access)
+    stream->impl_->connected = true;
+    return stream;
+}
+
 auto TcpAcceptor::local_port() const -> Port { return impl_->port; }
 
 void TcpAcceptor::close() {
@@ -117,12 +139,14 @@ auto TcpStream::recv(void*, usize) -> usize { return 0; }
 auto TcpStream::is_connected() const -> bool { return false; }
 void TcpStream::close() {}
 auto TcpStream::remote_address() const -> NetAddress { return {}; }
+void TcpStream::set_non_blocking(bool) {}
 
 struct TcpAcceptor::Impl { Port port = 0; };
 TcpAcceptor::TcpAcceptor(AsioAdapter&) : impl_(std::make_unique<Impl>()) {}
 TcpAcceptor::~TcpAcceptor() = default;
 auto TcpAcceptor::listen(Port) -> bool { return false; }
 auto TcpAcceptor::accept() -> std::unique_ptr<TcpStream> { return nullptr; }
+auto TcpAcceptor::try_accept() -> std::unique_ptr<TcpStream> { return nullptr; }
 auto TcpAcceptor::local_port() const -> Port { return impl_->port; }
 void TcpAcceptor::close() {}
 

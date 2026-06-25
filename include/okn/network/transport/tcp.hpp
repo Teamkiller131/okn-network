@@ -20,6 +20,11 @@ public:
     auto remote_address() const -> NetAddress;
     void close() override;
 
+    // Put the socket in non-blocking mode so recv() returns 0 immediately instead
+    // of blocking when no data is available — required to poll a connection from a
+    // single-threaded server/client update loop.
+    void set_non_blocking(bool enabled);
+
 private:
     friend class TcpAcceptor;  // accept() adopts a freshly-accepted socket into impl_
     struct Impl;
@@ -35,6 +40,10 @@ public:
 
     auto listen(Port port) -> bool;
     auto accept() -> std::unique_ptr<TcpStream>;
+    // Non-blocking accept: returns the next pending connection, or nullptr if none
+    // is waiting — so a server can poll for new clients from its update loop. The
+    // returned stream is itself non-blocking.
+    auto try_accept() -> std::unique_ptr<TcpStream>;
     auto local_port() const -> Port;
     void close();
 
