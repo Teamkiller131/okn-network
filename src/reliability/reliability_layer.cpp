@@ -33,18 +33,35 @@ auto ReliabilityLayer::send(const void* data, usize size, bool reliable) -> u32
         std::memcpy(send_buf.data() + sizeof(FrameHeader), data, size);
     }
 
-    if (reliable) {
-        Pending pending{};
-        pending.sequence = seq;
-        pending.data = send_buf;     // keep the framed packet for retransmit
-        pending.time_sent = 0.0f;
-        pending.age = 0.0f;
-        pending.retries = 0;
-        pending_send_.push_back(std::move(pending));
+    if (!reliable) {
+        transport_->send(send_buf.data(), total_size);   // fire and forget
+        return seq;
     }
 
-    transport_->send(send_buf.data(), total_size);
+    Pending pending{};
+    pending.sequence = seq;
+    pending.data = std::move(send_buf);   // keep the framed packet for retransmit
+    pending.time_sent = 0.0f;
+    pending.age = 0.0f;
+    pending.retries = 0;
+
+    if (pending_send_.size() < cwnd_) {
+        transport_->send(pending.data.data(), pending.data.size());
+        pending_send_.push_back(std::move(pending));
+    } else {
+        send_queue_.push_back(std::move(pending));   // window full — wait for room
+    }
     return seq;
+}
+
+void ReliabilityLayer::flush_send_queue()
+{
+    while (!send_queue_.empty() && pending_send_.size() < cwnd_) {
+        Pending p = std::move(send_queue_.front());
+        send_queue_.erase(send_queue_.begin());
+        transport_->send(p.data.data(), p.data.size());
+        pending_send_.push_back(std::move(p));
+    }
 }
 
 auto ReliabilityLayer::deliver_buffered(void* buffer, usize max_payload, u32& sequence) -> bool
@@ -159,6 +176,7 @@ void ReliabilityLayer::update(f32 delta_time)
 {
     time_since_recv_ += delta_time;   // ages toward the liveness timeout
 
+    bool lost = false;
     for (auto it = pending_send_.begin(); it != pending_send_.end();) {
         it->time_sent += delta_time;
         it->age += delta_time;        // total in-flight time, for the RTT sample
@@ -174,9 +192,13 @@ void ReliabilityLayer::update(f32 delta_time)
             // (un-retransmitted) RTT sample recomputes it. Clamped to the ceiling.
             rto_ = (rto_ * 2.0f < 10.0f) ? (rto_ * 2.0f) : 10.0f;
             transport_->send(it->data.data(), it->data.size());
+            lost = true;
         }
         ++it;
     }
+
+    if (lost && cwnd_ > 4u) { cwnd_ /= 2u; }   // AIMD: halve the congestion window on loss
+    flush_send_queue();                        // freed slots (decrease / give-ups) release queued
 }
 
 // Fold `sequence` into the receive history (ack_latest_ + ack_history_): bit i set
@@ -233,6 +255,7 @@ void ReliabilityLayer::ack_pending(u32 sequence)
         sample_rtt(it->age);
     }
     pending_send_.erase(it);
+    if (cwnd_ < 256u) { ++cwnd_; }    // AIMD: additive increase per acked packet
 }
 
 // RFC 6298 smoothed RTT / variance, then RTO = SRTT + 4*RTTVAR, clamped to a sane
@@ -262,6 +285,7 @@ void ReliabilityLayer::process_ack(u32 ack, u32 ack_bitfield)
             ack_pending(ack - 1 - i);
         }
     }
+    flush_send_queue();   // acks freed window slots — release any queued sends
 }
 
 } // namespace okn::network

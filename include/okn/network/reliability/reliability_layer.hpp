@@ -41,6 +41,10 @@ public:
     // time base) — starts at config.resend_timeout and tracks the measured RTT.
     [[nodiscard]] auto current_rto() const -> f32 { return rto_; }
 
+    // The current congestion window: the max number of reliable packets allowed
+    // in flight (unacked) at once. Grows on acks, halves on loss (AIMD).
+    [[nodiscard]] auto current_cwnd() const -> u32 { return cwnd_; }
+
     // Connection liveness: send a framed keepalive, and read how long since ANY
     // frame last arrived from the peer (resets on every received frame).
     void send_keepalive();
@@ -82,7 +86,13 @@ private:
 
     f32 time_since_recv_ = 0.0f;   // time since the last frame from the peer (liveness)
 
+    // Congestion control (simple AIMD): cwnd_ caps in-flight reliable packets;
+    // excess sends wait in send_queue_ and flush as acks free the window.
+    u32 cwnd_ = 32;
+    std::vector<Pending> send_queue_;
+
     enum class FrameResult { Delivered, Consumed, NeedMore };
+    void flush_send_queue();
     auto deliver_buffered(void* buffer, usize max_payload, u32& sequence) -> bool;
     auto process_one_frame(void* buffer, usize max_payload, u32& sequence) -> FrameResult;
     void send_ack();

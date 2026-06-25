@@ -368,3 +368,34 @@ TEST_CASE("okn::network::ReliabilityLayer - a keepalive resets the liveness time
     CHECK_FALSE(rl.recv(buf, sizeof(buf), seq));               // not a data delivery
     CHECK(rl.time_since_last_recv() == doctest::Approx(0.0f)); // ...but it reset liveness
 }
+
+TEST_CASE("okn::network::ReliabilityLayer - congestion window limits in-flight and AIMD-adapts") {
+    okn::network::MockTransport transport;
+    okn::network::ReliabilityLayer rl(transport);
+
+    const u32 cwnd0 = rl.current_cwnd();
+    REQUIRE(cwnd0 == 32u);
+    const usize frame = sizeof(okn::network::FrameHeader) + 1;
+
+    // Send well past the window: only cwnd0 frames go on the wire, the rest queue.
+    for (u32 i = 0; i < cwnd0 + 10u; ++i) { rl.send("x", 1, true); }
+    CHECK(transport.sent_data.size() == static_cast<usize>(cwnd0) * frame);
+
+    // Ack seq 0: frees a slot + grows cwnd (AIMD+), so queued packet(s) release.
+    auto ack = okn::network::make_ack_header(0);
+    transport.queue_data(&ack, sizeof(okn::network::FrameHeader));
+    u32 seq = 0;
+    u8 buf[64] = {};   // must be >= sizeof(FrameHeader) for recv to read a frame
+    rl.recv(buf, sizeof(buf), seq);
+    CHECK(rl.current_cwnd() > cwnd0);                            // additive increase
+    CHECK(transport.sent_data.size() > static_cast<usize>(cwnd0) * frame);  // queue drained
+
+    // A retransmit timeout is a loss event: the window halves (AIMD-).
+    okn::network::ReliabilityLayer::Config cfg{};
+    cfg.resend_timeout = 0.1f;
+    cfg.max_retries = 10;
+    rl.configure(cfg);
+    const u32 before = rl.current_cwnd();
+    rl.update(0.2f);                                            // > rto -> retransmit -> loss
+    CHECK(rl.current_cwnd() < before);
+}
