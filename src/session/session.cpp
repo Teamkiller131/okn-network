@@ -4,6 +4,11 @@
 
 namespace okn::network {
 
+namespace {
+constexpr f32 kKeepaliveInterval = 1.0f;   // seconds between keepalive probes
+constexpr f32 kLivenessTimeout = 5.0f;     // drop / mark-dead a peer silent this long
+}
+
 Session::Session()
     : adapter_(std::make_shared<AsioAdapter>())
 {
@@ -29,7 +34,6 @@ auto Session::connect_to(const NetAddress& addr) -> bool
 
     transport_ = std::make_unique<TcpTransport>(adapter_, std::move(stream));
     reliability_ = std::make_unique<ReliabilityLayer>(*transport_);
-    heartbeat_ = std::make_unique<Heartbeat>(*transport_);
     reconnect_ = std::make_unique<ReconnectManager>(*transport_);
 
     return reconnect_->connect(addr);
@@ -42,10 +46,10 @@ void Session::disconnect()
     }
     clients_.clear();
     reliability_.reset();
-    heartbeat_.reset();
     reconnect_.reset();
     transport_.reset();
     acceptor_.reset();
+    keepalive_timer_ = 0.0f;
     if (adapter_) {
         adapter_->stop();
     }
@@ -69,8 +73,25 @@ void Session::update(f32 delta_time)
     }
 
     if (reliability_) reliability_->update(delta_time);
-    if (heartbeat_)   heartbeat_->update(delta_time);
     if (reconnect_)   reconnect_->update(delta_time);
+
+    // Periodic keepalives so an idle connection still proves liveness both ways.
+    keepalive_timer_ += delta_time;
+    if (keepalive_timer_ >= kKeepaliveInterval) {
+        keepalive_timer_ = 0.0f;
+        if (reliability_) reliability_->send_keepalive();
+        for (auto& c : clients_) { c.reliability->send_keepalive(); }
+    }
+
+    // Server: drop any client that has gone silent past the liveness timeout.
+    if (is_server_) {
+        clients_.erase(
+            std::remove_if(clients_.begin(), clients_.end(),
+                [](const ServerClient& c) {
+                    return c.reliability->time_since_last_recv() > kLivenessTimeout;
+                }),
+            clients_.end());
+    }
 }
 
 auto Session::send(const void* data, usize size, bool reliable) -> bool
@@ -115,6 +136,14 @@ auto Session::client_count() const -> usize
 auto Session::local_port() const -> Port
 {
     return acceptor_ ? acceptor_->local_port() : 0;
+}
+
+auto Session::is_alive() const -> bool
+{
+    if (is_server_) {
+        return !clients_.empty();   // alive while at least one client is still connected
+    }
+    return reliability_ && reliability_->time_since_last_recv() <= kLivenessTimeout;
 }
 
 } // namespace okn::network

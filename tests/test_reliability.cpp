@@ -352,3 +352,19 @@ TEST_CASE("okn::network::ReliabilityLayer - two frames coalesced in one read bot
     CHECK(seq == 1);
     CHECK(std::strncmp(buf, "bb", 2) == 0);
 }
+
+TEST_CASE("okn::network::ReliabilityLayer - a keepalive resets the liveness timer") {
+    okn::network::MockTransport transport;
+    okn::network::ReliabilityLayer rl(transport);
+
+    rl.update(2.0f);
+    CHECK(rl.time_since_last_recv() == doctest::Approx(2.0f));
+
+    okn::network::FrameHeader ka{};
+    ka.flags = 0x02;   // keepalive
+    transport.queue_data(&ka, sizeof(ka));
+    u32 seq = 0;
+    u8 buf[64] = {};
+    CHECK_FALSE(rl.recv(buf, sizeof(buf), seq));               // not a data delivery
+    CHECK(rl.time_since_last_recv() == doctest::Approx(0.0f)); // ...but it reset liveness
+}

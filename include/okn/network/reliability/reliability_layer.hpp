@@ -41,6 +41,11 @@ public:
     // time base) — starts at config.resend_timeout and tracks the measured RTT.
     [[nodiscard]] auto current_rto() const -> f32 { return rto_; }
 
+    // Connection liveness: send a framed keepalive, and read how long since ANY
+    // frame last arrived from the peer (resets on every received frame).
+    void send_keepalive();
+    [[nodiscard]] auto time_since_last_recv() const -> f32 { return time_since_recv_; }
+
 private:
     ITransport* transport_;
     Config config_;
@@ -74,6 +79,8 @@ private:
     f32 rttvar_ = 0.0f;
     f32 rto_ = 0.1f;            // = config_.resend_timeout until the first RTT sample
     bool rtt_inited_ = false;
+
+    f32 time_since_recv_ = 0.0f;   // time since the last frame from the peer (liveness)
 
     enum class FrameResult { Delivered, Consumed, NeedMore };
     auto deliver_buffered(void* buffer, usize max_payload, u32& sequence) -> bool;

@@ -86,7 +86,11 @@ auto ReliabilityLayer::process_one_frame(void* buffer, usize max_payload, u32& s
     const u8* payload = rx_accum_.data() + sizeof(FrameHeader);
     FrameResult result = FrameResult::Consumed;
 
-    if ((header.flags & 0x01) != 0) {                // ack frame
+    time_since_recv_ = 0.0f;   // a complete frame arrived from the peer (liveness)
+
+    if ((header.flags & 0x02) != 0) {                // keepalive: liveness only
+        // nothing to deliver, ack, or sequence
+    } else if ((header.flags & 0x01) != 0) {         // ack frame
         process_ack(header.ack, header.ack_bitfield);
     } else if (header.sequence == expected_sequence_) {
         note_received(header.sequence);
@@ -153,6 +157,8 @@ auto ReliabilityLayer::recv(void* buffer, usize size, u32& sequence) -> bool
 
 void ReliabilityLayer::update(f32 delta_time)
 {
+    time_since_recv_ += delta_time;   // ages toward the liveness timeout
+
     for (auto it = pending_send_.begin(); it != pending_send_.end();) {
         it->time_sent += delta_time;
         it->age += delta_time;        // total in-flight time, for the RTT sample
@@ -209,6 +215,13 @@ void ReliabilityLayer::send_ack()
     ack_header.ack = ack_latest_;
     ack_header.ack_bitfield = ack_history_;
     transport_->send(&ack_header, sizeof(FrameHeader));
+}
+
+void ReliabilityLayer::send_keepalive()
+{
+    FrameHeader keepalive{};
+    keepalive.flags = 0x02;     // liveness probe — carries no payload or sequence
+    transport_->send(&keepalive, sizeof(FrameHeader));
 }
 
 void ReliabilityLayer::ack_pending(u32 sequence)

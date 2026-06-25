@@ -129,4 +129,45 @@ TEST_CASE("okn::network::Session - client connects to server and exchanges messa
     server.disconnect();
     client.disconnect();
 }
+
+// Keepalive/liveness: while both ends are pumped, keepalives keep the connection
+// alive past the timeout; once a client goes silent the server drops it.
+TEST_CASE("okn::network::Session - keepalives keep a link alive and drop a dead client") {
+    okn::network::Session server;
+    REQUIRE(server.create_server(0));
+    okn::network::Session client;
+    okn::network::NetAddress addr{};
+    addr.ip = 0x7F000001;
+    addr.port = server.local_port();
+    REQUIRE(client.connect_to(addr));
+
+    char buf[64];
+    auto drain = [&](okn::network::Session& s) {
+        for (int k = 0; k < 16; ++k) { (void)s.recv(buf, sizeof(buf)); }
+    };
+    auto pump_both = [&]() {
+        server.update(0.5f);
+        client.update(0.5f);
+        drain(server);
+        drain(client);
+    };
+
+    for (int i = 0; i < 200 && server.client_count() == 0; ++i) { pump_both(); }
+    REQUIRE(server.client_count() == 1);
+
+    // Both pumped: keepalives flow, so the link survives well past the 5s timeout.
+    for (int i = 0; i < 30; ++i) { pump_both(); }   // 15s of logical time
+    CHECK(server.client_count() == 1);
+    CHECK(client.is_alive());
+
+    // Client goes silent: the server hears nothing and drops it after the timeout.
+    for (int i = 0; i < 40 && server.client_count() > 0; ++i) {
+        server.update(0.5f);
+        drain(server);
+    }
+    CHECK(server.client_count() == 0);
+
+    server.disconnect();
+    client.disconnect();
+}
 #endif
