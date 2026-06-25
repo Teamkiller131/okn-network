@@ -4,6 +4,7 @@
 #include <okn/network/reliability/reliability_layer.hpp>
 #include <vector>
 #include <cstring>
+#include <algorithm>
 
 using okn::network::u32;
 using okn::network::u8;
@@ -163,4 +164,121 @@ TEST_CASE("okn::network::ReliabilityLayer - recv data with correct sequence")
     CHECK(ok);
     CHECK(seq == 0);
     CHECK(std::strcmp(buf, expected) == 0);
+}
+
+namespace okn::network {
+namespace {
+
+// A bidirectional in-memory link between two ReliabilityLayers that deterministically
+// DROPS and REORDERS data frames, to prove reliable in-order delivery over a hostile
+// channel (not just a clean loopback). One send == one whole frame (UDP datagram
+// semantics). Acks pass cleanly so the test isolates data loss/reorder recovery.
+class FaultyLink {
+public:
+    struct Endpoint : ITransport {
+        FaultyLink* link = nullptr;
+        int side = 0;
+        std::vector<std::vector<u8>> inbox;
+        usize read_pos = 0;
+
+        auto send(const void* d, usize n) -> usize override {
+            link->deliver(1 - side, static_cast<const u8*>(d), n);
+            return n;
+        }
+        auto recv(void* b, usize n) -> usize override {
+            if (read_pos >= inbox.size()) return 0;
+            const std::vector<u8>& f = inbox[read_pos++];
+            const usize c = std::min(n, f.size());
+            if (b != nullptr) std::memcpy(b, f.data(), c);
+            return c;
+        }
+        auto is_connected() const -> bool override { return true; }
+        void close() override {}
+        auto has_unread() const -> bool { return read_pos < inbox.size(); }
+    };
+
+    Endpoint a;
+    Endpoint b;
+    u32 data_seen = 0;
+    int held_for = -1;
+    std::vector<u8> held_frame;
+
+    FaultyLink() {
+        a.link = this; a.side = 0;
+        b.link = this; b.side = 1;
+    }
+
+    Endpoint& endpoint(int side) { return side == 0 ? a : b; }
+
+    void deliver(int to_side, const u8* d, usize n) {
+        FrameHeader h{};
+        if (n >= sizeof(h)) std::memcpy(&h, d, sizeof(h));
+        if ((h.flags & 0x01) != 0) {                 // acks pass cleanly
+            endpoint(to_side).inbox.emplace_back(d, d + n);
+            return;
+        }
+        ++data_seen;
+        if (data_seen % 3 == 0) {                    // drop every 3rd data frame
+            return;                                  // retransmit must recover it
+        }
+        if (held_for < 0 && data_seen % 2 == 0) {    // delay every other data frame
+            held_for = to_side;
+            held_frame.assign(d, d + n);
+            return;                                  // released after the next frame
+        }
+        endpoint(to_side).inbox.emplace_back(d, d + n);
+        if (held_for == to_side) {                   // release the delayed one (reordered)
+            endpoint(to_side).inbox.push_back(std::move(held_frame));
+            held_for = -1;
+        }
+    }
+};
+
+} // namespace
+} // namespace okn::network
+
+TEST_CASE("okn::network::ReliabilityLayer - reliable in-order delivery over a lossy, reordering link") {
+    okn::network::FaultyLink link;
+    okn::network::ReliabilityLayer client(link.a);   // data: client -> server
+    okn::network::ReliabilityLayer server(link.b);
+
+    okn::network::ReliabilityLayer::Config cfg{};
+    cfg.resend_timeout = 0.1f;
+    cfg.max_retries = 100;
+    client.configure(cfg);
+    server.configure(cfg);
+
+    constexpr int N = 60;
+    for (int i = 0; i < N; ++i) {
+        const u32 v = static_cast<u32>(i);
+        client.send(&v, sizeof(v), true);
+    }
+
+    std::vector<u32> got;
+    auto drain = [](okn::network::ReliabilityLayer& rel,
+                    okn::network::FaultyLink::Endpoint& ep,
+                    std::vector<u32>* out) {
+        const okn::network::usize cap =
+            sizeof(okn::network::FrameHeader) + sizeof(u32);
+        for (;;) {
+            u32 seq = 0;
+            u32 value = 0;
+            const bool delivered = rel.recv(&value, cap, seq);
+            if (delivered) { if (out != nullptr) out->push_back(value); continue; }
+            if (ep.has_unread()) continue;   // consumed a frame, nothing to deliver yet
+            break;
+        }
+    };
+
+    for (int iter = 0; iter < 5000 && static_cast<int>(got.size()) < N; ++iter) {
+        client.update(0.2f);                 // > resend_timeout -> retransmit dropped frames
+        server.update(0.2f);
+        drain(server, link.b, &got);         // server collects data, in order
+        drain(client, link.a, nullptr);      // client processes the acks
+    }
+
+    REQUIRE(static_cast<int>(got.size()) == N);   // every message arrived, none lost
+    for (int i = 0; i < N; ++i) {
+        CHECK(got[i] == static_cast<u32>(i));     // exactly in order, no duplicates
+    }
 }
