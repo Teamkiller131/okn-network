@@ -17,7 +17,9 @@ public:
         bool enabled = false;
     };
 
-    FaultInjector();
+    // seed != 0 → a reproducible fault stream (what a record/replay harness needs);
+    // seed == 0 (default) → clock-seeded, different every run.
+    explicit FaultInjector(u32 seed = 0);
     ~FaultInjector();
 
     FaultInjector(const FaultInjector&) = delete;

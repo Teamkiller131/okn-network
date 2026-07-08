@@ -18,6 +18,24 @@ TEST_CASE("okn::network::FaultInjector - disabled by default")
     CHECK_FALSE(dropped);
 }
 
+TEST_CASE("okn::network::FaultInjector - a fixed seed reproduces the fault stream")
+{
+    // The record/replay guarantee: two injectors with the same nonzero seed make
+    // identical drop decisions over a partial-loss configuration.
+    FaultInjector::Config cfg;
+    cfg.enabled = true;
+    cfg.packet_loss_rate = 0.5f;
+
+    FaultInjector a(1234u);
+    FaultInjector b(1234u);
+    a.configure(cfg);
+    b.configure(cfg);
+
+    for (int i = 0; i < 200; ++i) {
+        CHECK(a.should_drop() == b.should_drop());
+    }
+}
+
 TEST_CASE("okn::network::FaultInjector - zero loss rate does not drop")
 {
     FaultInjector fi;

@@ -4,9 +4,10 @@
 
 namespace okn::network {
 
-FaultInjector::FaultInjector()
-    : rng_(static_cast<u32>(
-        std::chrono::steady_clock::now().time_since_epoch().count()))
+FaultInjector::FaultInjector(u32 seed)
+    : rng_(seed != 0 ? seed
+                     : static_cast<u32>(
+                           std::chrono::steady_clock::now().time_since_epoch().count()))
 {
 }
 
